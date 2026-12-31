@@ -3,6 +3,8 @@ package org.levimc.launcher.util;
 import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
+import android.widget.Button;
+import android.widget.ProgressBar;
 
 import org.levimc.launcher.R;
 import org.levimc.launcher.core.minecraft.MinecraftImportIntents;
@@ -12,16 +14,18 @@ import org.levimc.launcher.core.versions.VersionManager;
 import org.levimc.launcher.ui.dialogs.CustomAlertDialog;
 
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public class ResourcepackHandler {
 
     private final Activity activity;
     private final MinecraftLauncher minecraftLauncher;
+    private final ExecutorService executor;
 
-    public ResourcepackHandler(Activity activity, MinecraftLauncher minecraftLauncher) {
+    public ResourcepackHandler(Activity activity, MinecraftLauncher minecraftLauncher,
+                               ExecutorService executor) {
         this.activity = activity;
         this.minecraftLauncher = minecraftLauncher;
+        this.executor = executor;
     }
 
     public void checkIntentForResourcepack() {
@@ -46,17 +50,13 @@ public class ResourcepackHandler {
     }
 
     private void launchMinecraft(Intent intent) {
-        ExecutorService executor = Executors.newSingleThreadExecutor();
-        try {
-            executor.execute(() -> {
-                VersionManager versionManager = VersionManager.get(activity);
-                GameVersion currentVersion = versionManager.getSelectedVersion();
-                if (!activity.isFinishing() && !activity.isDestroyed()) {
-                    minecraftLauncher.launch(intent, currentVersion);
-                }
+        executor.execute(() -> {
+            VersionManager versionManager = VersionManager.get(activity);
+            GameVersion currentVersion = versionManager.getSelectedVersion();
+
+            minecraftLauncher.launch(intent, currentVersion);
+            activity.runOnUiThread(() -> {
             });
-        } finally {
-            executor.shutdown();
-        }
+        });
     }
 }

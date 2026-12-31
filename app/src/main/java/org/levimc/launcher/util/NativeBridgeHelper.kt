@@ -72,11 +72,11 @@ object NativeBridgeHelper {
     }
 
     @JvmStatic
-    fun loadMinecraftRuntime(libraryPath: String, telemetryPath: String?) {
+    fun loadMinecraftRuntime(libraryPath: String) {
         if (!ensureGxCoreLoaded()) {
             throw UnsatisfiedLinkError("Failed to load gxcore for the Minecraft runtime")
         }
-        nativeLoadMinecraftRuntime(libraryPath, telemetryPath)?.let { error ->
+        nativeLoadMinecraftRuntime(libraryPath)?.let { error ->
             throw UnsatisfiedLinkError(error)
         }
     }
@@ -165,5 +165,5 @@ object NativeBridgeHelper {
     private external fun nativeBootstrapGxCore()
 
     @JvmStatic
-    private external fun nativeLoadMinecraftRuntime(libraryPath: String, telemetryPath: String?): String?
+    private external fun nativeLoadMinecraftRuntime(libraryPath: String): String?
 }

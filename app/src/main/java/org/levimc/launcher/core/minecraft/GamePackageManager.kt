@@ -49,9 +49,7 @@ class GamePackageManager private constructor(
         "libHttpClient.Android.so",
     )
 
-    private val useBundledMediaDecoder = usesBundledMediaDecoder(gameVersionName)
-    private val extractedRequiredLibs = extractedRequiredLibraries(gameVersionName)
-    private val extractableLibs = extractedRequiredLibs + optionalLibs
+    private val extractableLibs = requiredLibs + optionalLibs
 
     data class LibraryLoadResult(
         val name: String,
@@ -131,14 +129,11 @@ class GamePackageManager private constructor(
         } catch (_: Exception) {
             null
         }
-        val currentManifest = manifestString + buildCacheState(outputDir)
-        val markerMatches = cachedManifest == currentManifest
-        val decoderCacheMatches = useBundledMediaDecoder && !markerMatches && cachedManifest
-            ?.replace(Regex("(?m)^file=libMediaDecoders_Android[.]so[|].*\n"), "") == currentManifest
+        val markerMatches = cachedManifest == manifestString + buildCacheState(outputDir)
         val cacheRequiredLibs = getCacheRequiredLibs()
         val legacyMatches = cachedManifest == manifestString.replaceFirst("extractor=$EXTRACTOR_VERSION\n", "extractor=2\n") &&
             cacheRequiredLibs.all { NativeImageGuard.isPrepared(File(outputDir, it)) }
-        var allPresent = markerMatches || legacyMatches || decoderCacheMatches
+        var allPresent = markerMatches || legacyMatches
         if (allPresent) {
             for (lib in cacheRequiredLibs) {
                 val file = File(outputDir, lib)
@@ -323,9 +318,9 @@ class GamePackageManager private constructor(
 
     private fun getCacheRequiredLibs(): Array<String> {
         return if (shouldLoadHttpClient()) {
-            extractableLibs
+            requiredLibs + optionalLibs
         } else {
-            extractedRequiredLibs
+            requiredLibs
         }
     }
 
@@ -392,36 +387,6 @@ class GamePackageManager private constructor(
         }
     }
 
-    private val telemetryLibraryPath by lazy {
-        if (hasBundledTelemetryLibrary()) gxcoreLibraryPath(MAE_SDK) else null
-    }
-
-    fun hasBundledTelemetryLibrary(): Boolean = !useBundledMediaDecoder
-
-    fun getBundledTelemetryPath(): String? = telemetryLibraryPath
-
-    private fun gxcoreLibraryPath(fileName: String): String {
-        val directory = File(context.codeCacheDir, "gxcore-runtime")
-        val target = File(directory, fileName)
-        if (target.isFile && target.length() > 0 && !target.canWrite()) return target.absolutePath
-        if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) {
-            throw IOException("Unable to create the gxcore library cache")
-        }
-
-        val bundle = File(context.applicationInfo.nativeLibraryDir, "libgxcore.so")
-        val staged = File.createTempFile(fileName, ".tmp", directory)
-        try {
-            GxCoreLibraryBundle.extract(bundle, fileName, staged)
-            if (!staged.setReadOnly()) {
-                throw IOException("Unable to make $fileName from libgxcore.so read-only")
-            }
-            Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } finally {
-            staged.delete()
-        }
-        return target.absolutePath
-    }
-
     fun resolveLibraryPath(name: String): String? {
         val libFile = File(nativeLibDir, toLibraryFileName(name))
         return if (libFile.exists() && libFile.length() > 0) {
@@ -442,12 +407,11 @@ class GamePackageManager private constructor(
         val normalizedName = normalizeLibraryName(name)
         val startedAt = SystemClock.elapsedRealtime()
 
-        val inGxCore = fileName == MAE_SDK || (useBundledMediaDecoder && fileName == MEDIA_DECODER)
-        if (inGxCore || isLauncherBundledLibrary(fileName)) {
-            val source = when {
-                inGxCore -> "gxcore packaged library"
-                normalizedName == "gxcore" -> "launcher bundled bootstrap"
-                else -> "launcher bundled library"
+        if (isLauncherBundledLibrary(fileName)) {
+            val source = if (normalizedName == "gxcore") {
+                "launcher bundled bootstrap"
+            } else {
+                "launcher bundled library"
             }
             try {
                 if (normalizedName == "gxcore") {
@@ -456,8 +420,6 @@ class GamePackageManager private constructor(
                         Log.e(TAG, "Failed to load $fileName from $source: $detail")
                         return LibraryLoadResult(normalizedName, fileName, source, false, elapsedSince(startedAt), detail)
                     }
-                } else if (inGxCore) {
-                    System.load(if (fileName == MAE_SDK) requireNotNull(telemetryLibraryPath) else gxcoreLibraryPath(fileName))
                 } else {
                     System.loadLibrary(normalizedName)
                 }
@@ -479,7 +441,8 @@ class GamePackageManager private constructor(
             }
         }
 
-        val libFile = File(nativeLibDir, fileName)
+        val resolvedPath = resolveLibraryPath(name)
+        val libFile = resolvedPath?.let(::File) ?: File(nativeLibDir, fileName)
         val source = "Minecraft extracted library cache"
         return if (libFile.exists() && libFile.length() > 0) {
             try {
@@ -606,30 +569,15 @@ class GamePackageManager private constructor(
     companion object {
         private const val TAG = "GamePackageManager"
         private const val EXTRACTOR_VERSION = 3
-        private const val MEDIA_DECODER = "libMediaDecoders_Android.so"
-        private const val MAE_SDK = "libmaesdk.so"
         private val BUNDLED_LIBRARIES = arrayOf(
             "libPlayFabMultiplayer.so",
-            MAE_SDK,
+            "libmaesdk.so",
             "libgxcore.so",
         )
 
         @JvmStatic
         fun isLauncherBundledLibrary(fileName: String): Boolean {
             return fileName in BUNDLED_LIBRARIES
-        }
-
-        @JvmStatic
-        fun usesBundledMediaDecoder(versionName: String?): Boolean =
-            MinecraftVersion.isAtLeast(versionName, "1.27.0")
-
-        private fun extractedRequiredLibraries(versionName: String?): Array<String> {
-            val libraries = requiredLibraries(versionName)
-            return if (usesBundledMediaDecoder(versionName)) {
-                libraries.filterNot { it == MEDIA_DECODER }.toTypedArray()
-            } else {
-                libraries
-            }
         }
 
         private fun removeBundledLibraries(directory: File) {
@@ -642,7 +590,7 @@ class GamePackageManager private constructor(
         private fun requiredLibraries(versionName: String?): Array<String> = buildList {
             add("libc++_shared.so")
             add("libfmod.so")
-            add(MEDIA_DECODER)
+            add("libMediaDecoders_Android.so")
             if (MinecraftVersion.isAtLeast(versionName, "1.26.70.00")) add("libMallocRedirect.so")
             add("libminecraftpe.so")
         }.toTypedArray()
@@ -678,9 +626,8 @@ class GamePackageManager private constructor(
             val abi = MinecraftLauncher.getRuntimeAbi()
             val directory = MinecraftLauncher.getRuntimeLibAbiDir(context, profileId, abi)
             removeBundledLibraries(directory)
-            val extractedRequired = extractedRequiredLibraries(versionName)
-            val names = extractedRequired + arrayOf("libHttpClient.Android.so")
-            val required = if (requiresHttpClient(versionName)) names else extractedRequired
+            val names = requiredLibraries(versionName) + arrayOf("libHttpClient.Android.so")
+            val required = if (requiresHttpClient(versionName)) names else requiredLibraries(versionName)
             if (required.any { !NativeImageGuard.isPrepared(File(directory, it)) }) return
             val marker = File(directory, ".extraction_manifest")
             val staged = File(directory, ".extraction_manifest.tmp")

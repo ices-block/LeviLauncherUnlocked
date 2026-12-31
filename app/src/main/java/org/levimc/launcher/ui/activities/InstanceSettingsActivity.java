@@ -461,7 +461,6 @@ public class InstanceSettingsActivity extends BaseActivity {
         backupManager.backup(version, new InstanceBackupManager.BackupCallback() {
             @Override
             public void onStarted() {
-                if (isFinishing() || isDestroyed()) return;
                 if (backupProgressDialog != null) {
                     backupProgressDialog.setProgress(0);
                     backupProgressDialog.setStatusText(getString(R.string.instance_backup_in_progress));
@@ -470,7 +469,6 @@ public class InstanceSettingsActivity extends BaseActivity {
 
             @Override
             public void onProgress(int progress) {
-                if (isFinishing() || isDestroyed()) return;
                 if (backupProgressDialog != null) {
                     backupProgressDialog.setProgress(progress);
                 }
@@ -478,7 +476,6 @@ public class InstanceSettingsActivity extends BaseActivity {
 
             @Override
             public void onSuccess(String displayPath) {
-                if (isFinishing() || isDestroyed()) return;
                 finishBackupProgress();
                 new CustomAlertDialog(InstanceSettingsActivity.this)
                         .setTitleText(getString(R.string.instance_backup_success_title))
@@ -489,7 +486,6 @@ public class InstanceSettingsActivity extends BaseActivity {
 
             @Override
             public void onError(String message) {
-                if (isFinishing() || isDestroyed()) return;
                 finishBackupProgress();
                 new CustomAlertDialog(InstanceSettingsActivity.this)
                         .setTitleText(getString(R.string.instance_backup_failed_title))
@@ -528,11 +524,6 @@ public class InstanceSettingsActivity extends BaseActivity {
             loaderSection.onDestroy();
             loaderSection = null;
         }
-        if (backupProgressDialog != null) {
-            backupProgressDialog.dismiss();
-            backupProgressDialog = null;
-        }
-        if (backupManager != null) backupManager.shutdown();
         super.onDestroy();
     }
 

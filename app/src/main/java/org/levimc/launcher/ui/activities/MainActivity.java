@@ -62,6 +62,8 @@ import org.levimc.launcher.core.content.ContentManager;
 import java.util.ArrayList;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import android.widget.Button;
 import android.view.Gravity;
@@ -320,7 +322,10 @@ public class MainActivity extends BaseActivity {
     }
 
     private void checkResourcepack() {
-        new ResourcepackHandler(this, minecraftLauncher).checkIntentForResourcepack();
+        ExecutorService executorService = Executors.newSingleThreadExecutor();
+        new ResourcepackHandler(
+                this, minecraftLauncher, executorService
+        ).checkIntentForResourcepack();
     }
 
     private void repairNeededVersions() {
@@ -370,12 +375,6 @@ public class MainActivity extends BaseActivity {
                 .setNegativeButton(getString(R.string.eula_exit), v -> finishAffinity());
         dia.setCancelable(false);
         dia.show();
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (apkImportManager != null) apkImportManager.dispose();
-        super.onDestroy();
     }
 
     @Override
